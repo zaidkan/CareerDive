@@ -5,10 +5,10 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
 import type { ReactNode } from "react";
 import { useFrame } from "@react-three/fiber";
+import { usePrefersReducedMotion } from "../deskOs/os/reducedMotion.js";
 
 export type NavBits = {
   hardwareConcurrency?: number;
@@ -288,36 +288,8 @@ export function useWorldQuality(): AdaptiveQuality {
   return useContext(QualityContext);
 }
 
-function subscribeReducedMotion(onStoreChange: () => void): () => void {
-  if (
-    typeof window === "undefined" ||
-    typeof window.matchMedia !== "function"
-  ) {
-    return () => undefined;
-  }
-  const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-  mq.addEventListener("change", onStoreChange);
-  return () => {
-    mq.removeEventListener("change", onStoreChange);
-  };
-}
-
-function getReducedMotion(): boolean {
-  if (
-    typeof window === "undefined" ||
-    typeof window.matchMedia !== "function"
-  ) {
-    return false;
-  }
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
 export function useAdaptiveQuality(seated: boolean): AdaptiveQuality {
-  const reducedMotion = useSyncExternalStore(
-    subscribeReducedMotion,
-    getReducedMotion,
-    () => false,
-  );
+  const reducedMotion = usePrefersReducedMotion();
   const [lowEnd] = useState(() => isLowEndDevice(readNavigator()));
   const [tier, setTier] = useState<QualityTier>(() => (lowEnd ? 0 : 2));
   const machineRef = useRef<QualityMachine | undefined>(undefined);

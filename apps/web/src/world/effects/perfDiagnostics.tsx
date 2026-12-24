@@ -18,11 +18,6 @@ export function isPerfModeEnabled(search: string): boolean {
   return /[?&]perf=1(&|$)/.test(search);
 }
 
-export function perfModeEnabled(): boolean {
-  if (typeof window === "undefined") return false;
-  return isPerfModeEnabled(window.location.search);
-}
-
 export type FrameStats = {
   fps: number;
   avgFps: number;
