@@ -2,10 +2,10 @@ import { readFile, writeFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { SupabasePublicKeySchema } from "@sim/schemas/public-key";
 import react from "@vitejs/plugin-react";
-import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import Markdown, { defaultUrlTransform } from "react-markdown";
+import type { UserConfig } from "vite";
 import { defineConfig } from "vitest/config";
+import { legalMarkdown } from "./src/site/legal/legalMarkdown.js";
 
 /** Local CareerDive web port. Must stay in sync with server dev CORS. */
 export const DEV_WEB_PORT = 5173;
@@ -36,27 +36,14 @@ if (new URL(siteOrigin).origin !== siteOrigin)
   throw new Error(
     "SITE_ORIGIN must be an origin without path or trailing slash",
   );
-export default defineConfig({
+async function staticLegalHtml(file: "privacy" | "terms") {
+  const source = await readFile(new URL(`./src/site/legal/${file}.md`, import.meta.url), "utf8");
+  return renderToStaticMarkup(legalMarkdown(source));
+}
+
+export default defineConfig(async ({ command }): Promise<UserConfig> => ({
   plugins: [
     react(),
-    {
-      name: "legal-markdown",
-      async load(id) {
-        if (!/\/site\/legal\/(privacy|terms)\.md\?legal-html$/.test(id)) return;
-        const filename = id.slice(0, -"?legal-html".length);
-        this.addWatchFile(filename);
-        const markdown = await readFile(filename, "utf8");
-        const html = renderToStaticMarkup(createElement(Markdown, {
-          children: markdown,
-          urlTransform(url) {
-            if (url === "TERMS.md") return "/terms";
-            if (url === "PRIVACY-POLICY.md") return "/privacy";
-            return defaultUrlTransform(url);
-          },
-        }));
-        return `export default ${JSON.stringify(html)};`;
-      },
-    },
     {
       name: "public-site-origin",
       apply: "build",
@@ -77,6 +64,10 @@ export default defineConfig({
   define: {
     __BUILD_SHA__: JSON.stringify(buildSha()),
     "import.meta.env.VITE_SITE_ORIGIN": JSON.stringify(siteOrigin),
+    ...(command === "build" ? {
+      __PRIVACY_HTML__: JSON.stringify(await staticLegalHtml("privacy")),
+      __TERMS_HTML__: JSON.stringify(await staticLegalHtml("terms")),
+    } : {}),
   },
   server: devServer,
   test: {
@@ -89,4 +80,4 @@ export default defineConfig({
       "**/{karma,rollup,webpack,vite,vitest,jest,ava,babel,nyc,cypress,tsup,build,eslint,prettier}.config.*",
     ],
   },
-});
+}));
