@@ -2,12 +2,13 @@ import {
   createContext,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react";
 import type { ReactNode } from "react";
-import { useFrame, useThree } from "@react-three/fiber";
+import { useFrame } from "@react-three/fiber";
 
 export type NavBits = {
   hardwareConcurrency?: number;
@@ -56,7 +57,8 @@ export type AdaptiveQuality = {
   cheapGlass: boolean;
   dustMul: number;
   contactShadows: boolean;
-  dpr: 1 | 1.25;
+  /** Reported only; the Canvas `dpr` prop is the single writer. */
+  dpr: 1;
   directionalShadows: boolean;
   /** Cosmetic emitters (LEDs, screen breath, fans) run only when true. */
   ambientEnabled: boolean;
@@ -311,7 +313,6 @@ function getReducedMotion(): boolean {
 }
 
 export function useAdaptiveQuality(seated: boolean): AdaptiveQuality {
-  const setDpr = useThree((state) => state.setDpr);
   const reducedMotion = useSyncExternalStore(
     subscribeReducedMotion,
     getReducedMotion,
@@ -350,9 +351,9 @@ export function useAdaptiveQuality(seated: boolean): AdaptiveQuality {
     setTier(machine.tier);
   });
 
-  const quality = resolveEffects({ tier, seated, reducedMotion, lowEnd });
-  useEffect(() => {
-    setDpr(quality.dpr);
-  }, [quality.dpr, setDpr]);
-  return quality;
+  // Context value: a fresh object here re-renders every quality consumer.
+  return useMemo(
+    () => resolveEffects({ tier, seated, reducedMotion, lowEnd }),
+    [tier, seated, reducedMotion, lowEnd],
+  );
 }
