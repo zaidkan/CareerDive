@@ -5,6 +5,7 @@
 import { useMemo } from "react";
 import * as THREE from "three";
 import { fitFontSize, makePostItTexture } from "../textures.js";
+import { trackShared } from "./sharedMaterials.js";
 
 export const labelFont = (px: number) => `bold ${String(px)}px ui-monospace, monospace`;
 
@@ -46,7 +47,7 @@ export function makeLabelTexture(text: string, w = 256, h = 64): THREE.CanvasTex
   ctx.textBaseline = "middle";
   ctx.fillText(text, w / 2, h / 2);
 
-  const tex = new THREE.CanvasTexture(canvas);
+  const tex = trackShared(new THREE.CanvasTexture(canvas));
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   tex.needsUpdate = true;

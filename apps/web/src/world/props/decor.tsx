@@ -5,6 +5,7 @@ import { useFrame } from "@react-three/fiber";
 import { useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { fitFontSize, makePaintingTexture } from "../textures.js";
+import { trackShared } from "./sharedMaterials.js";
 import { labelFont } from "./signage.js";
 
 const certificateCache = new Map<string, THREE.CanvasTexture>();
@@ -70,7 +71,7 @@ function makeCertificateTexture(title: string, accent: string): THREE.CanvasText
   ctx.arc(w / 2, 330, 19, 0, Math.PI * 2);
   ctx.fill();
 
-  const tex = new THREE.CanvasTexture(canvas);
+  const tex = trackShared(new THREE.CanvasTexture(canvas));
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   certificateCache.set(key, tex);
@@ -168,8 +169,8 @@ function makeLeafGeometry(): THREE.ShapeGeometry {
   return geometry;
 }
 
-const LEAF_GEOMETRY = makeLeafGeometry();
-const STEM_GEOMETRY = new THREE.CylinderGeometry(1, 1, 1, 5);
+const LEAF_GEOMETRY = trackShared(makeLeafGeometry());
+const STEM_GEOMETRY = trackShared(new THREE.CylinderGeometry(1, 1, 1, 5));
 const LEAF_TONES = ["#6f9b46", "#86ad59", "#5d8a3a", "#9cbd6c"] as const;
 
 type Placed = { matrix: THREE.Matrix4; color?: string };

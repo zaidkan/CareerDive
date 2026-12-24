@@ -2,6 +2,7 @@
  * Procedural canvas textures for the SOC — keep them small and shared.
  */
 import * as THREE from "three";
+import { trackShared } from "./props/sharedMaterials.js";
 
 /**
  * Textures that never vary per instance are shared. Without this, every
@@ -15,7 +16,7 @@ function memoizeTexture<A extends unknown[]>(
     const key = JSON.stringify(args);
     const hit = cache.get(key);
     if (hit) return hit;
-    const made = build(...args);
+    const made = trackShared(build(...args));
     cache.set(key, made);
     return made;
   };
@@ -43,10 +44,11 @@ function canvasTexture(
 
 /**
  * Two-by-two block of tiles, so a single tiled plane reproduces the
- * checkerboard that used to cost one mesh per tile.
+ * checkerboard that used to cost one mesh per tile. The repeat is part of the
+ * cache key because it lives on the shared texture.
  */
-export function makeFloorTileTexture(): THREE.CanvasTexture {
-  return canvasTexture(512, 512, (ctx, w, h) => {
+export const makeFloorTileTexture = memoizeTexture((repeatX: number, repeatZ: number): THREE.CanvasTexture => {
+  const texture = canvasTexture(512, 512, (ctx, w, h) => {
     const cellW = w / 2;
     const cellH = h / 2;
     for (let ty = 0; ty < 2; ty += 1) {
@@ -70,10 +72,13 @@ export function makeFloorTileTexture(): THREE.CanvasTexture {
       }
     }
   });
-}
+  texture.repeat.set(repeatX, repeatZ);
+  return texture;
+});
 
-export function makeCarpetTexture(hex = "#5a3a2e"): THREE.CanvasTexture {
-  return canvasTexture(256, 256, (ctx, w, h) => {
+/** Keyed by repeat as well as colour, so two runners never fight over tiling. */
+export const makeCarpetTexture = memoizeTexture((hex: string, repeatX: number, repeatZ: number): THREE.CanvasTexture => {
+  const texture = canvasTexture(256, 256, (ctx, w, h) => {
     ctx.fillStyle = hex;
     ctx.fillRect(0, 0, w, h);
     for (let y = 0; y < h; y += 3) {
@@ -87,7 +92,9 @@ export function makeCarpetTexture(hex = "#5a3a2e"): THREE.CanvasTexture {
     ctx.lineWidth = 10;
     ctx.strokeRect(4, 4, w - 8, h - 8);
   });
-}
+  texture.repeat.set(repeatX, repeatZ);
+  return texture;
+});
 
 /** Smooth painted plaster: faint mottling only, no block joints. */
 export const makePlasterTexture = memoizeTexture((base: string = "#e8e2d7"): THREE.CanvasTexture =>
@@ -343,10 +350,8 @@ export const makeSoftParticleTexture = memoizeTexture((): THREE.CanvasTexture =>
   return tex;
 });
 
-export function makePostItTexture(
-  lines: string[],
-): THREE.CanvasTexture {
-  return canvasTexture(256, 256, (ctx, w, h) => {
+export const makePostItTexture = memoizeTexture((lines: string[]): THREE.CanvasTexture =>
+  canvasTexture(256, 256, (ctx, w, h) => {
     ctx.fillStyle = "#f0e090";
     ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = "rgba(200,170,60,0.35)";
@@ -358,5 +363,5 @@ export function makePostItTexture(
     lines.slice(1).forEach((line, i) => {
       ctx.fillText(line, 24, 120 + i * 40);
     });
-  });
-}
+  }),
+);

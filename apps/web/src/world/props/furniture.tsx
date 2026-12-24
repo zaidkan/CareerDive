@@ -8,30 +8,48 @@ import { makeCubicleFabricTexture, makeWoodTexture } from "../textures.js";
 import { useWorldQuality } from "../effects/useAdaptiveQuality.js";
 import { ARM_SCREEN_INTENSITY, screenIntensity, useAmbientMotion } from "./ambient.js";
 import { useAmbient } from "./ambientClock.js";
+import { InstancedBoxes, type InstancedBox } from "./building.js";
 import { MeshLabel } from "./signage.js";
 import {
   CASTER_SPHERE,
   MAT,
   SPOKE_CYLINDER,
+  trackShared,
   UNIT_BOX,
   UNIT_CYLINDER,
+  UNIT_CYLINDER_10,
+  UNIT_CYLINDER_8,
 } from "./sharedMaterials.js";
 
-const chairSeatMat = new THREE.MeshStandardMaterial({
+const chairSeatMat = trackShared(new THREE.MeshStandardMaterial({
   color: "#7f9179",
   roughness: 0.85,
   metalness: 0,
-});
-const chairBackMat = new THREE.MeshStandardMaterial({
+}));
+const chairBackMat = trackShared(new THREE.MeshStandardMaterial({
   color: "#8a9c84",
   roughness: 0.85,
   metalness: 0,
-});
-const screenCapMat = new THREE.MeshStandardMaterial({
+}));
+const screenCapMat = trackShared(new THREE.MeshStandardMaterial({
   color: "#dcdcd6",
   roughness: 0.4,
   metalness: 0.3,
-});
+}));
+
+let partitionFabric: THREE.MeshStandardMaterial | undefined;
+
+/** Built on first use because its weave needs a canvas. */
+function partitionFabricMaterial(): THREE.MeshStandardMaterial {
+  partitionFabric ??= trackShared(
+    new THREE.MeshStandardMaterial({
+      map: makeCubicleFabricTexture(),
+      color: "#93a493",
+      roughness: 0.95,
+    }),
+  );
+  return partitionFabric;
+}
 
 /** Slab center and thicknesses — `DESK_SURFACE_Y` is the finished top. */
 export const DESK_SLAB_Y = 0.78;
@@ -192,21 +210,7 @@ export function CubicleWalls({
   depth?: number;
   height?: number;
 }) {
-  const fabric = useMemo(
-    () =>
-      new THREE.MeshStandardMaterial({
-        map: makeCubicleFabricTexture(),
-        color: "#93a493",
-        roughness: 0.95,
-      }),
-    [],
-  );
-  useEffect(
-    () => () => {
-      fabric.dispose();
-    },
-    [fabric],
-  );
+  const fabric = partitionFabricMaterial();
   const t = 0.08;
   return (
     <group position={position} rotation={[0, rotationY, 0]}>
@@ -258,10 +262,13 @@ export function BreakTable({
           [hx, -hz],
         ] as const
       ).map(([x, z], i) => (
-        <mesh key={i} position={[x, 0.39, z]}>
-          <cylinderGeometry args={[0.05, 0.05, 0.78, 10]} />
-          <meshStandardMaterial color="#1e1e1e" roughness={0.5} metalness={0.3} />
-        </mesh>
+        <mesh
+          key={i}
+          position={[x, 0.39, z]}
+          geometry={UNIT_CYLINDER_10}
+          scale={[0.05, 0.78, 0.05]}
+          material={MAT.tableLeg}
+        />
       ))}
     </group>
   );
@@ -337,23 +344,25 @@ export function MonitorArmDesk({
         <boxGeometry args={[0.14, 0.08, 0.18]} />
         <meshStandardMaterial color="#3a3a3a" metalness={0.5} />
       </mesh>
-      <mesh position={[0, 1.15, -0.28]} rotation={[0.4, 0, 0]}>
-        <cylinderGeometry args={[0.03, 0.03, 0.55, 10]} />
-        <meshStandardMaterial color="#4a4a4a" metalness={0.55} />
-      </mesh>
-      <mesh position={[0, 1.4, -0.05]} rotation={[1.1, 0, 0]}>
-        <cylinderGeometry args={[0.025, 0.025, 0.4, 10]} />
-        <meshStandardMaterial color="#4a4a4a" metalness={0.55} />
-      </mesh>
+      <mesh
+        position={[0, 1.15, -0.28]}
+        rotation={[0.4, 0, 0]}
+        geometry={UNIT_CYLINDER_10}
+        scale={[0.03, 0.55, 0.03]}
+        material={MAT.armMetal}
+      />
+      <mesh
+        position={[0, 1.4, -0.05]}
+        rotation={[1.1, 0, 0]}
+        geometry={UNIT_CYLINDER_10}
+        scale={[0.025, 0.4, 0.025]}
+        material={MAT.armMetal}
+      />
       {/* Dual screens on arm head */}
       {([-0.38, 0.38] as const).map((x, i) => (
         <group key={x} position={[x, 1.45, 0.12]}>
-          <mesh castShadow>
-            <boxGeometry args={[0.7, 0.45, 0.05]} />
-            <meshStandardMaterial color="#0a0a0a" />
-          </mesh>
-          <mesh position={[0, 0, 0.03]}>
-            <boxGeometry args={[0.62, 0.38, 0.02]} />
+          <mesh castShadow geometry={UNIT_BOX} scale={[0.7, 0.45, 0.05]} material={MAT.screenBezel} />
+          <mesh position={[0, 0, 0.03]} geometry={UNIT_BOX} scale={[0.62, 0.38, 0.02]}>
             <meshStandardMaterial
               ref={(node) => {
                 screens.current[i] = node;
@@ -385,10 +394,14 @@ export function CoatRack({ position }: { position: [number, number, number] }) {
         <meshStandardMaterial color="#2a2118" />
       </mesh>
       {([-0.25, -0.08, 0.08, 0.25] as const).map((x, i) => (
-        <mesh key={i} position={[x, 1.65, 0]} rotation={[0, 0, x * 0.9]}>
-          <cylinderGeometry args={[0.015, 0.015, 0.32, 8]} />
-          <meshStandardMaterial color="#5c4634" />
-        </mesh>
+        <mesh
+          key={i}
+          position={[x, 1.65, 0]}
+          rotation={[0, 0, x * 0.9]}
+          geometry={UNIT_CYLINDER_8}
+          scale={[0.015, 0.32, 0.015]}
+          material={MAT.coatHook}
+        />
       ))}
       {/* Jacket */}
       <mesh position={[-0.18, 1.25, 0.06]} rotation={[0.15, 0.25, 0.08]} castShadow>
@@ -443,6 +456,48 @@ export function PersonalLockers({
   const doorW = 0.62 - 0.06;
   const doorH = bankH / tiers - 0.06;
   const faceZ = bankD / 2;
+  const tagCol = Math.floor(3 / tiers);
+  const tagTier = tiers - 1 - (3 % tiers);
+  // One instanced draw per finish instead of seven meshes per compartment.
+  const { doors, bevels, vents, handles, plates } = useMemo(() => {
+    const parts = {
+      doors: [] as InstancedBox[],
+      bevels: [] as InstancedBox[],
+      vents: [] as InstancedBox[],
+      handles: [] as InstancedBox[],
+      plates: [] as InstancedBox[],
+    };
+    for (let col = 0; col < columns; col += 1) {
+      for (let tier = 0; tier < tiers; tier += 1) {
+        const x = (col - (columns - 1) / 2) * 0.62;
+        const y = (tier - (tiers - 1) / 2) * (bankH / tiers);
+        parts.doors.push({
+          position: [x, y, faceZ],
+          size: [doorW, doorH, 0.035],
+          color: tier === 1 ? "#495563" : "#414c58",
+        });
+        parts.bevels.push({
+          position: [x, y, faceZ + 0.02],
+          size: [doorW - 0.07, doorH - 0.07, 0.008],
+        });
+        for (const dy of [0.06, 0.02, -0.02]) {
+          parts.vents.push({
+            position: [x, y + doorH / 2 - 0.09 - dy, faceZ + 0.026],
+            size: [doorW * 0.5, 0.012, 0.01],
+          });
+        }
+        parts.handles.push({
+          position: [x + doorW / 2 - 0.07, y - 0.02, faceZ + 0.03],
+          size: [0.035, 0.11, 0.03],
+        });
+        parts.plates.push({
+          position: [x - doorW / 2 + 0.1, y - doorH / 2 + 0.09, faceZ + 0.026],
+          size: [0.11, 0.055, 0.01],
+        });
+      }
+    }
+    return parts;
+  }, [columns, doorH, doorW, faceZ, tiers]);
 
   return (
     <group position={position} rotation={[0, rotationY, 0]}>
@@ -466,56 +521,32 @@ export function PersonalLockers({
         <meshStandardMaterial color="#252c33" metalness={0.2} roughness={0.6} />
       </mesh>
 
-      {Array.from({ length: columns }, (_, col) =>
-        Array.from({ length: tiers }, (_, tier) => {
-          const x = (col - (columns - 1) / 2) * 0.62;
-          const y = (tier - (tiers - 1) / 2) * (bankH / tiers);
-          const unit = col * tiers + (tiers - tier);
-          return (
-            <group key={`${String(col)}-${String(tier)}`} position={[x, y, faceZ]}>
-              <mesh castShadow>
-                <boxGeometry args={[doorW, doorH, 0.035]} />
-                <meshStandardMaterial
-                  color={tier === 1 ? "#495563" : "#414c58"}
-                  metalness={0.3}
-                  roughness={0.5}
-                />
-              </mesh>
-              {/* Border bevel */}
-              <mesh position={[0, 0, 0.02]}>
-                <boxGeometry args={[doorW - 0.07, doorH - 0.07, 0.008]} />
-                <meshStandardMaterial color="#4e5a68" metalness={0.28} roughness={0.48} />
-              </mesh>
-              {/* Vent slots */}
-              {([0.06, 0.02, -0.02] as const).map((dy) => (
-                <mesh key={dy} position={[0, doorH / 2 - 0.09 - dy, 0.026]}>
-                  <boxGeometry args={[doorW * 0.5, 0.012, 0.01]} />
-                  <meshStandardMaterial color="#0e1317" />
-                </mesh>
-              ))}
-              {/* Latch handle and number plate */}
-              <mesh position={[doorW / 2 - 0.07, -0.02, 0.03]}>
-                <boxGeometry args={[0.035, 0.11, 0.03]} />
-                <meshStandardMaterial color="#c4a060" metalness={0.6} roughness={0.3} />
-              </mesh>
-              <mesh position={[-doorW / 2 + 0.1, -doorH / 2 + 0.09, 0.026]}>
-                <boxGeometry args={[0.11, 0.055, 0.01]} />
-                <meshStandardMaterial
-                  color="#9fe8e0"
-                  emissive="#4fd0c8"
-                  emissiveIntensity={0.18}
-                />
-              </mesh>
-              {unit === 4 ? (
-                <mesh position={[0, -doorH / 2 + 0.02, 0.03]} rotation={[0, 0, 0.2]}>
-                  <boxGeometry args={[0.08, 0.05, 0.02]} />
-                  <meshStandardMaterial color="#e8b84a" />
-                </mesh>
-              ) : null}
-            </group>
-          );
-        }),
-      )}
+      <InstancedBoxes boxes={doors} metalness={0.3} roughness={0.5} castShadow receiveShadow={false} />
+      <InstancedBoxes boxes={bevels} color="#4e5a68" metalness={0.28} roughness={0.48} receiveShadow={false} />
+      <InstancedBoxes boxes={vents} color="#0e1317" roughness={1} receiveShadow={false} />
+      <InstancedBoxes boxes={handles} color="#c4a060" metalness={0.6} roughness={0.3} receiveShadow={false} />
+      <InstancedBoxes
+        boxes={plates}
+        color="#9fe8e0"
+        emissive="#4fd0c8"
+        emissiveIntensity={0.18}
+        roughness={1}
+        receiveShadow={false}
+      />
+      {/* Tag on the fourth compartment, counting down each column */}
+      {tagCol < columns ? (
+        <mesh
+          position={[
+            (tagCol - (columns - 1) / 2) * 0.62,
+            (tagTier - (tiers - 1) / 2) * (bankH / tiers) - doorH / 2 + 0.02,
+            faceZ + 0.03,
+          ]}
+          rotation={[0, 0, 0.2]}
+        >
+          <boxGeometry args={[0.08, 0.05, 0.02]} />
+          <meshStandardMaterial color="#e8b84a" />
+        </mesh>
+      ) : null}
     </group>
   );
 }
@@ -561,14 +592,15 @@ function AdapterTrayContents() {
     <>
       {bricks.map(({ x, color }) => (
         <group key={x} position={[x, 0.05, -0.02]}>
-          <mesh>
-            <boxGeometry args={[0.13, 0.07, 0.16]} />
+          <mesh geometry={UNIT_BOX} scale={[0.13, 0.07, 0.16]}>
             <meshStandardMaterial color={color} roughness={0.45} />
           </mesh>
-          <mesh position={[0, 0.045, 0.03]}>
-            <boxGeometry args={[0.05, 0.02, 0.03]} />
-            <meshStandardMaterial color="#8a8680" metalness={0.55} />
-          </mesh>
+          <mesh
+            position={[0, 0.045, 0.03]}
+            geometry={UNIT_BOX}
+            scale={[0.05, 0.02, 0.03]}
+            material={MAT.adapterPlug}
+          />
         </group>
       ))}
       {/* USB-C / HDMI dongles in a parts bin */}
@@ -577,10 +609,13 @@ function AdapterTrayContents() {
         <meshStandardMaterial color="#3a4a44" roughness={0.6} />
       </mesh>
       {([-0.06, 0, 0.06] as const).map((dx) => (
-        <mesh key={dx} position={[0.27 + dx, 0.085, -0.02]}>
-          <boxGeometry args={[0.035, 0.02, 0.09]} />
-          <meshStandardMaterial color="#c8c4bc" metalness={0.5} roughness={0.35} />
-        </mesh>
+        <mesh
+          key={dx}
+          position={[0.27 + dx, 0.085, -0.02]}
+          geometry={UNIT_BOX}
+          scale={[0.035, 0.02, 0.09]}
+          material={MAT.adapterDongle}
+        />
       ))}
       <mesh position={[-0.12, 0.055, 0.16]} rotation={[Math.PI / 2, 0, 0]}>
         <torusGeometry args={[0.08, 0.018, 8, 16]} />
@@ -672,15 +707,20 @@ export function StorageCabinet({
           <meshStandardMaterial color="#5a5148" roughness={0.65} />
         </mesh>
         {([-1, 1] as const).map((side) => (
-          <mesh key={side} position={[side * ((CABINET.w - 0.14) / 2), -0.11, -0.11]}>
-            <boxGeometry args={[0.025, 0.16, 0.44]} />
-            <meshStandardMaterial color="#4e463d" roughness={0.65} />
-          </mesh>
+          <mesh
+            key={side}
+            position={[side * ((CABINET.w - 0.14) / 2), -0.11, -0.11]}
+            geometry={UNIT_BOX}
+            scale={[0.025, 0.16, 0.44]}
+            material={MAT.drawerTray}
+          />
         ))}
-        <mesh position={[0, -0.11, -0.33]}>
-          <boxGeometry args={[CABINET.w - 0.14, 0.16, 0.025]} />
-          <meshStandardMaterial color="#4e463d" roughness={0.65} />
-        </mesh>
+        <mesh
+          position={[0, -0.11, -0.33]}
+          geometry={UNIT_BOX}
+          scale={[CABINET.w - 0.14, 0.16, 0.025]}
+          material={MAT.drawerTray}
+        />
         {/* Divider rail keeps the two halves of the drawer legible */}
         <mesh position={[0.16, -0.13, -0.11]}>
           <boxGeometry args={[0.02, 0.1, 0.42]} />
@@ -756,14 +796,15 @@ export function Credenza({
       </mesh>
       {CREDENZA_DOORS.map((slot) => (
         <group key={slot} position={[slot * (doorW + 0.012), plinth + bodyH / 2, depth / 2]}>
-          <mesh position={[0, 0, 0.006]}>
-            <boxGeometry args={[doorW, bodyH - 0.035, 0.012]} />
+          <mesh position={[0, 0, 0.006]} geometry={UNIT_BOX} scale={[doorW, bodyH - 0.035, 0.012]}>
             <meshStandardMaterial map={walnut} roughness={0.48} />
           </mesh>
-          <mesh position={[0, bodyH / 2 - 0.1, 0.02]}>
-            <boxGeometry args={[0.2, 0.012, 0.014]} />
-            <meshStandardMaterial color="#121212" metalness={0.5} roughness={0.35} />
-          </mesh>
+          <mesh
+            position={[0, bodyH / 2 - 0.1, 0.02]}
+            geometry={UNIT_BOX}
+            scale={[0.2, 0.012, 0.014]}
+            material={MAT.credenzaPull}
+          />
         </group>
       ))}
       <mesh position={[0, height - top / 2, 0.01]} castShadow receiveShadow>

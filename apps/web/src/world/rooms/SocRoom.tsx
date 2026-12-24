@@ -2,7 +2,7 @@ import { playWorldSound } from "../dialogue/audio.js";
 import { coffeeControl } from "../breakRoom.js";
 import { ContactShadows } from "@react-three/drei";
 import { useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { ClientWorkplaceState } from "@sim/schemas";
 import * as THREE from "three";
 import { Figure } from "../Figure.js";
@@ -44,6 +44,7 @@ import {
   TrashBin,
 } from "../props/furniture.js";
 import { CeilingFixture, LinearPendants, SpotTrack } from "../props/lighting.js";
+import { MAT, UNIT_BOX } from "../props/sharedMaterials.js";
 import {
   MeshLabel,
   StationPlate,
@@ -158,10 +159,14 @@ function AlertWall({ animated = true }: { animated?: boolean }) {
           [1.55, -0.15],
         ] as const
       ).map(([x, z], i) => (
-        <mesh key={i} position={[x, 0.39, z]} castShadow>
-          <boxGeometry args={[0.1, 0.78, 0.1]} />
-          <meshStandardMaterial color="#16110e" />
-        </mesh>
+        <mesh
+          key={i}
+          position={[x, 0.39, z]}
+          castShadow
+          geometry={UNIT_BOX}
+          scale={[0.1, 0.78, 0.1]}
+          material={MAT.alertLeg}
+        />
       ))}
       <mesh position={[0, 0.35, -0.22]} castShadow>
         <boxGeometry args={[3.4, 0.7, 0.05]} />
@@ -173,16 +178,14 @@ function AlertWall({ animated = true }: { animated?: boolean }) {
       </mesh>
       {([-1.15, 0, 1.15] as const).map((x, i) => (
         <group key={x} position={[x, 1.65, -0.42]}>
-          <mesh position={[0, -0.15, -0.08]}>
-            <boxGeometry args={[0.12, 0.35, 0.1]} />
-            <meshStandardMaterial color="#2a2a2a" metalness={0.45} />
-          </mesh>
-          <mesh castShadow>
-            <boxGeometry args={[1.0, 0.72, 0.07]} />
-            <meshStandardMaterial color="#0a0a0a" metalness={0.25} />
-          </mesh>
-          <mesh position={[0, 0, 0.04]}>
-            <boxGeometry args={[0.9, 0.62, 0.02]} />
+          <mesh
+            position={[0, -0.15, -0.08]}
+            geometry={UNIT_BOX}
+            scale={[0.12, 0.35, 0.1]}
+            material={MAT.alertStem}
+          />
+          <mesh castShadow geometry={UNIT_BOX} scale={[1.0, 0.72, 0.07]} material={MAT.alertBezel} />
+          <mesh position={[0, 0, 0.04]} geometry={UNIT_BOX} scale={[0.9, 0.62, 0.02]}>
             <meshStandardMaterial
               ref={(node) => {
                 screens.current[i] = node;
@@ -203,6 +206,52 @@ function AlertWall({ animated = true }: { animated?: boolean }) {
     </group>
   );
 }
+
+/** Room footprint only: a larger plane hangs outside the glazing and veils the street. */
+const CONTACT_SCALE: [number, number] = [ROOM.halfX * 2, ROOM.halfZ * 2];
+/** Doors and drawers have come to rest by now. */
+const CONTACT_SETTLE_MS = 1500;
+
+/**
+ * drei bakes again whenever ContactShadows renders, and builds two new,
+ * never-disposed render targets when `scale` changes identity or it remounts.
+ * So its element is held stable, stays mounted once used, and is renewed only
+ * after `layout` (the movable furniture) settles.
+ */
+export const RoomContactShadows = memo(function RoomContactShadows({
+  visible,
+  layout,
+}: {
+  visible: boolean;
+  layout: string;
+}) {
+  const used = useRef(false);
+  if (visible) used.current = true;
+  const [baked, setBaked] = useState(layout);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setBaked(layout);
+    }, CONTACT_SETTLE_MS);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [layout]);
+  const shadows = useMemo(
+    () => (
+      <ContactShadows
+        opacity={0.28}
+        scale={CONTACT_SCALE}
+        blur={2.4}
+        far={4.5}
+        color="#3a2c20"
+        frames={1}
+      />
+    ),
+    // `baked` is a re-bake trigger, not an input.
+    [baked],
+  );
+  return used.current ? <group visible={visible}>{shadows}</group> : null;
+});
 
 export function SocRoom({
   onNearbyChange,
@@ -739,17 +788,14 @@ export function SocRoom({
           <boxGeometry args={[2.6, WALL_H + 0.1, 0.6]} />
           <meshStandardMaterial color="#2a2b2c" roughness={0.8} transparent={false} opacity={1} depthWrite />
         </mesh>
-        <mesh position={[-1.04, 1.25, 0]} castShadow>
+        <mesh position={[-1.04, 1.25, 0]} castShadow material={MAT.exitFrame}>
           <boxGeometry args={[0.16, 2.5, 0.18]} />
-          <meshStandardMaterial color="#2a2b2c" roughness={0.55} />
         </mesh>
-        <mesh position={[1.04, 1.25, 0]} castShadow>
+        <mesh position={[1.04, 1.25, 0]} castShadow material={MAT.exitFrame}>
           <boxGeometry args={[0.16, 2.5, 0.18]} />
-          <meshStandardMaterial color="#2a2b2c" roughness={0.55} />
         </mesh>
-        <mesh position={[0, 2.58, 0]} castShadow>
+        <mesh position={[0, 2.58, 0]} castShadow material={MAT.exitFrame}>
           <boxGeometry args={[2.24, 0.16, 0.18]} />
-          <meshStandardMaterial color="#2a2b2c" roughness={0.55} />
         </mesh>
         <mesh name="soc-exit-leaf" position={[0, 1.27, 0.02]} castShadow>
           <boxGeometry args={[1.86, 2.38, 0.14]} />
@@ -780,17 +826,10 @@ export function SocRoom({
         </mesh>
       </group>
 
-      {quality.contactShadows ? (
-        <ContactShadows
-          opacity={0.28}
-          // Room footprint only: a larger plane hangs outside the glazing and veils the street.
-          scale={[floorW, floorD]}
-          blur={2.4}
-          far={4.5}
-          color="#3a2c20"
-          frames={1}
-        />
-      ) : null}
+      <RoomContactShadows
+        visible={quality.contactShadows}
+        layout={`${String(doorOpen)}|${String(openCabinet)}|${String(workplace.fridgeOpen)}`}
+      />
 
       {!seated
         ? hotspots.map((def) => (

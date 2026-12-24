@@ -7,7 +7,7 @@ import { useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { makePlasterTexture } from "../textures.js";
 import { useAmbientMotion } from "./ambient.js";
-import { UNIT_BOX } from "./sharedMaterials.js";
+import { trackShared, UNIT_BOX } from "./sharedMaterials.js";
 
 export type InstancedBox = {
   position: [number, number, number];
@@ -25,6 +25,7 @@ export function InstancedBoxes({
   emissive = "#000000",
   emissiveIntensity = 0,
   castShadow = false,
+  receiveShadow = true,
 }: {
   boxes: InstancedBox[];
   color?: string;
@@ -33,6 +34,7 @@ export function InstancedBoxes({
   emissive?: string;
   emissiveIntensity?: number;
   castShadow?: boolean;
+  receiveShadow?: boolean;
 }) {
   const mesh = useRef<THREE.InstancedMesh>(null);
   useLayoutEffect(() => {
@@ -55,7 +57,7 @@ export function InstancedBoxes({
       ref={mesh}
       args={[UNIT_BOX, undefined, boxes.length]}
       castShadow={castShadow}
-      receiveShadow
+      receiveShadow={receiveShadow}
     >
       <meshStandardMaterial
         color={color}
@@ -105,7 +107,7 @@ function makeFrostedGlassTexture(): THREE.CanvasTexture {
     ctx.arc(x, dotY, 1.7, 0, Math.PI * 2);
     ctx.fill();
   }
-  frostedTexture = new THREE.CanvasTexture(canvas);
+  frostedTexture = trackShared(new THREE.CanvasTexture(canvas));
   frostedTexture.colorSpace = THREE.SRGBColorSpace;
   frostedTexture.wrapS = THREE.RepeatWrapping;
   frostedTexture.anisotropy = 4;
@@ -193,7 +195,7 @@ function makeFeatureSignTexture(): THREE.CanvasTexture {
   ctx.fillText("Risk   /   Response   /   Assurance", 26, 610);
   ctx.letterSpacing = "4px";
   ctx.fillText("WORKSPACE   →", 26, 690);
-  featureSignTexture = new THREE.CanvasTexture(canvas);
+  featureSignTexture = trackShared(new THREE.CanvasTexture(canvas));
   featureSignTexture.colorSpace = THREE.SRGBColorSpace;
   featureSignTexture.anisotropy = 8;
   return featureSignTexture;

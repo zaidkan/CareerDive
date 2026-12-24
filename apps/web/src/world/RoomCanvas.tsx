@@ -6,6 +6,7 @@ import {
   useWorldQuality,
   WorldQualityProvider,
 } from "./effects/useAdaptiveQuality.js";
+import { disposeRegistry } from "./props/sharedMaterials.js";
 import { SocRoom } from "./rooms/SocRoom.js";
 import { PLAYER_SPAWN } from "./rooms/socLayout.js";
 import type { HotspotId } from "./worldTypes.js";
@@ -68,6 +69,12 @@ function SceneReady({ onReady }: { onReady: () => void }) {
   return null;
 }
 
+/** Runs before R3F drops the context, while GPU deletes still take effect. */
+function ReleaseSharedResources() {
+  useEffect(() => disposeRegistry, []);
+  return null;
+}
+
 export const RoomCanvas = memo(function RoomCanvas({
   onNearbyChange,
   onInteract,
@@ -121,6 +128,7 @@ export const RoomCanvas = memo(function RoomCanvas({
         shadows={seated ? false : "percentage"}
         performance={{ min: 0.5 }}
       >
+        <ReleaseSharedResources />
         <WorldQualityProvider seated={seated}>
           <Suspense fallback={null}>
             <SocRoom
