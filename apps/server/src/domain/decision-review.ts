@@ -388,12 +388,13 @@ export function buildDecisionReview(
     : caseAction?.interaction.type === "action"
       ? caseAction.interaction.action.id
       : null;
+  const caseSequence = v2
+    ? authoredSequence(log, CASE, caseChoice)
+    : (caseAction?.sequence ?? Infinity);
   const caseEvidence = evidenceBefore(
     state,
     log,
-    v2
-      ? authoredSequence(log, CASE, caseChoice)
-      : (caseAction?.sequence ?? Infinity),
+    caseSequence,
     [
       "suspicious-login-alert",
       "login-context-1",
@@ -415,9 +416,7 @@ export function buildDecisionReview(
     caseEvidence,
     ["login-session-timeline", "vpn-context-1", "device-inventory-1"],
     log,
-    v2
-      ? authoredSequence(log, CASE, caseChoice)
-      : (caseAction?.sequence ?? Infinity),
+    caseSequence,
   );
   const authoredCaseDocumented = Boolean(
     state.taskProgress[`${CASE}:login-ticket-summary`]?.completed &&
@@ -444,7 +443,7 @@ export function buildDecisionReview(
     (!v2 ||
       log.some(
         ({ sequence, interaction }) =>
-          sequence < authoredSequence(log, CASE, caseChoice) &&
+          sequence < caseSequence &&
           interaction.type === "workplace_interaction" &&
           interaction.interaction.type === "compare_artifacts" &&
           interaction.interaction.eventId === CASE &&
@@ -1227,11 +1226,10 @@ export function buildDecisionReview(
         ? "Records interruption response and later scanner follow-through, not general prioritization ability."
         : `Evidence coverage of the saved selections; limited text and later corrections do not establish the original reasoning.${item.dimension === "Documentation" ? ` Gaps: ${relevant.flatMap((d) => d.fieldReviews?.flatMap((f) => f.gaps) ?? (d.decisionId === "suspicious_login" ? caseGaps : d.decisionId === "scanner_interruption" ? scannerGaps : [])).join("; ") || "No structured field gaps recorded."}` : ""}`;
   }
+  const status = statusReview(state, log);
   return {
     careerVersion: state.careerVersion ?? "unknown",
-    ...(statusReview(state, log)
-      ? { statusReview: statusReview(state, log) }
-      : {}),
+    ...(status ? { statusReview: status } : {}),
     decisions,
     profile,
   };
