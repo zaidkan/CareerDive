@@ -1,4 +1,4 @@
-import { useState, type SetStateAction } from "react";
+import { useCallback, useEffect, useState, type SetStateAction } from "react";
 
 export function readTabValue<T>(key: string, fallback: T): T {
   try {
@@ -20,18 +20,29 @@ export function useTabDraft<T>(
   key: string,
   initial: T,
 ): [T, (value: SetStateAction<T>) => void] {
-  const [value, setValue] = useState<T>(() => readTabValue(key, initial));
-  return [
-    value,
-    (next) => {
-      setValue((current) => {
-        const result =
-          typeof next === "function"
-            ? (next as (value: T) => T)(current)
-            : next;
-        writeTabValue(key, result);
-        return result;
-      });
-    },
-  ];
+  const [draft, setDraft] = useState(() => ({
+    key,
+    value: readTabValue(key, initial),
+    edited: false,
+  }));
+  if (draft.key !== key) {
+    setDraft({ key, value: readTabValue(key, initial), edited: false });
+  }
+  useEffect(() => {
+    if (draft.edited) writeTabValue(draft.key, draft.value);
+  }, [draft]);
+
+  const setValue = useCallback((next: SetStateAction<T>) => {
+    setDraft((current) => {
+      if (current.key !== key) return current;
+      const value =
+        typeof next === "function"
+          ? (next as (value: T) => T)(current.value)
+          : next;
+      return Object.is(value, current.value)
+        ? current
+        : { key, value, edited: true };
+    });
+  }, [key]);
+  return [draft.value, setValue];
 }

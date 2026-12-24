@@ -99,14 +99,15 @@ export function CaseWorkspace({
     setQuestionId,
   ]);
   const question = questions.find((q) => q.id === questionId) ?? questions[0];
+  const displayedQuestionId = question?.id;
   useEffect(() => {
-    if (question)
+    if (displayedQuestionId)
       dispatchPresentation?.({
         type: "set_finding_question",
         eventId,
-        questionId: question.id,
+        questionId: displayedQuestionId,
       });
-  }, [dispatchPresentation, eventId, question]);
+  }, [dispatchPresentation, eventId, displayedQuestionId]);
   const [nextStep, setNextStep] = useTabDraft<string[]>(
     `case-next:${view.sessionId}:${eventId}`,
     reasoning.nextStep,

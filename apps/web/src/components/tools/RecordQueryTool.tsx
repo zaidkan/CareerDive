@@ -146,30 +146,37 @@ export function RecordQueryTool({
     | undefined;
   mutationState?: MutationState;
 }) {
-  const [datasetId, setDatasetId] = useTabDraft<DatasetId>(
-    `search:${view.sessionId}:${queryAction?.eventId ?? "none"}:dataset`,
-    "auth",
-  );
-  const [stringFilters, setStringFilters] = useTabDraft<Record<string, string>>(
-    `search:${view.sessionId}:${queryAction?.eventId ?? "none"}:filters`,
-    {},
-  );
-  const [windowStart, setWindowStart] = useTabDraft(
-    `search:${view.sessionId}:${queryAction?.eventId ?? "none"}:from`,
-    "",
-  );
-  const [windowEnd, setWindowEnd] = useTabDraft(
-    `search:${view.sessionId}:${queryAction?.eventId ?? "none"}:to`,
-    "",
-  );
-  const [validationError, setValidationError] = useState<string | null>(null);
-
   const resolvedAction =
     queryAction ??
     view.availableActions.find(({ id }) => id === "query_records");
+  const eventId = resolvedAction?.eventId;
+  const draftKey = `search:${view.sessionId}:${eventId ?? "none"}`;
+  const [datasetId, setDatasetId] = useTabDraft<DatasetId>(
+    `${draftKey}:dataset`,
+    "auth",
+  );
+  const [stringFilters, setStringFilters] = useTabDraft<Record<string, string>>(
+    `${draftKey}:filters`,
+    {},
+  );
+  const [windowStart, setWindowStart] = useTabDraft(
+    `${draftKey}:from`,
+    "",
+  );
+  const [windowEnd, setWindowEnd] = useTabDraft(
+    `${draftKey}:to`,
+    "",
+  );
+  const [validation, setValidation] = useState<{ draftKey: string; message?: string }>({ draftKey });
+  if (validation.draftKey !== draftKey) setValidation({ draftKey });
+  const validationError = validation.message;
   const canSubmit = Boolean(resolvedAction && onQueryRecords);
   const pending = Boolean(mutationState.pendingKey);
   const allowedFields = DATASET_FILTER_FIELDS[datasetId];
+  const choicesByField = useMemo(
+    () => new Map<string, string[]>(allowedFields.map((field) => [field, recordFilterChoices(view, field, datasetId)])),
+    [allowedFields, datasetId, view],
+  );
 
   const activeFilterCount = useMemo(() => {
     let count = 0;
@@ -188,7 +195,7 @@ export function RecordQueryTool({
     setStringFilters({});
     setWindowStart("");
     setWindowEnd("");
-    setValidationError(null);
+    setValidation({ draftKey });
   }
 
   function parseWindowBound(raw: string): number | undefined {
@@ -203,7 +210,7 @@ export function RecordQueryTool({
 
   function handleSubmit(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!resolvedAction || !onQueryRecords) return;
+    if (pending || !resolvedAction || !onQueryRecords) return;
 
     const start = parseWindowBound(windowStart);
     const end = parseWindowBound(windowEnd);
@@ -211,15 +218,11 @@ export function RecordQueryTool({
       (windowStart.trim() && start === undefined) ||
       (windowEnd.trim() && end === undefined)
     ) {
-      setValidationError(
-        "Enter office-local times as HH:MM.",
-      );
+      setValidation({ draftKey, message: "Enter office-local times as HH:MM." });
       return;
     }
     if (start !== undefined && end !== undefined && start > end) {
-      setValidationError(
-        "Time window start must be at or before the window end.",
-      );
+      setValidation({ draftKey, message: "Time window start must be at or before the window end." });
       return;
     }
 
@@ -231,7 +234,7 @@ export function RecordQueryTool({
     if (start !== undefined) filters.windowStartSimMinutes = start;
     if (end !== undefined) filters.windowEndSimMinutes = end;
 
-    setValidationError(null);
+    setValidation({ draftKey });
     onQueryRecords(resolvedAction, {
       datasetId,
       filters,
@@ -240,7 +243,7 @@ export function RecordQueryTool({
 
   function renderFilter(field: string) {
     const savedValue = stringFilters[field] ?? "";
-    const choices = recordFilterChoices(view, field, datasetId);
+    const choices = choicesByField.get(field) ?? [];
     const hasValue = Boolean(savedValue.trim());
     return (
       <div
@@ -269,8 +272,8 @@ export function RecordQueryTool({
     );
   }
 
-  const results = view.queryResults.filter((result) => !result.actorEventId || result.actorEventId === queryAction?.eventId);
-  const earlierResults = view.queryResults.filter((result) => result.actorEventId && result.actorEventId !== queryAction?.eventId);
+  const results = view.queryResults.filter((result) => !result.actorEventId || result.actorEventId === eventId);
+  const earlierResults = view.queryResults.filter((result) => result.actorEventId && result.actorEventId !== eventId);
   const windowRangeInvalid =
     validationError ===
     "Time window start must be at or before the window end.";
@@ -308,7 +311,7 @@ export function RecordQueryTool({
             value={datasetId}
             onChange={(event) => {
               setDatasetId(event.target.value as DatasetId);
-              setValidationError(null);
+              setValidation({ draftKey });
             }}
           >
             {DATASET_ORDER.map((id) => (
