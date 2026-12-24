@@ -53,11 +53,7 @@ export function FloorTileGrid({
   /** Whole repeats only, so no tile is sliced mid-grout. */
   const repeatX = Math.max(1, Math.round(width / (step * 2)));
   const repeatZ = Math.max(1, Math.round(depth / (step * 2)));
-  const tile = useMemo(() => {
-    const tex = makeFloorTileTexture();
-    tex.repeat.set(repeatX, repeatZ);
-    return tex;
-  }, [repeatX, repeatZ]);
+  const tile = useMemo(() => makeFloorTileTexture(repeatX, repeatZ), [repeatX, repeatZ]);
 
   return (
     <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.005, 0]} receiveShadow>
@@ -83,11 +79,10 @@ export function CarpetRunner({
    * every render, which used to allocate (and leak) a canvas texture per frame.
    */
   const [sizeX, sizeZ] = size;
-  const carpet = useMemo(() => {
-    const tex = makeCarpetTexture(color);
-    tex.repeat.set(sizeX * 0.55, sizeZ * 0.55);
-    return tex;
-  }, [color, sizeX, sizeZ]);
+  const carpet = useMemo(
+    () => makeCarpetTexture(color, sizeX * 0.55, sizeZ * 0.55),
+    [color, sizeX, sizeZ],
+  );
   return (
     <group position={position} rotation={[0, rotationY, 0]}>
       <mesh receiveShadow rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.014, 0]}>
