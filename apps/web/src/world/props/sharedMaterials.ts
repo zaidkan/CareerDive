@@ -1,20 +1,28 @@
 import * as THREE from "three";
 
+const shared = new Set<{ dispose: () => void }>();
+
+/** Register a module-level GPU resource so leaving the room can release it. */
+export function trackShared<T extends { dispose: () => void }>(resource: T): T {
+  shared.add(resource);
+  return resource;
+}
+
 function standard(
   color: string,
   roughness: number,
   metalness = 0,
 ): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({ color, roughness, metalness });
+  return trackShared(new THREE.MeshStandardMaterial({ color, roughness, metalness }));
 }
 
-export const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
-export const UNIT_CYLINDER = new THREE.CylinderGeometry(1, 1, 1, 12);
-export const CASTER_SPHERE = new THREE.SphereGeometry(0.055, 8, 6);
+export const UNIT_BOX = trackShared(new THREE.BoxGeometry(1, 1, 1));
+export const UNIT_CYLINDER = trackShared(new THREE.CylinderGeometry(1, 1, 1, 12));
+export const CASTER_SPHERE = trackShared(new THREE.SphereGeometry(0.055, 8, 6));
 /** Lower segment counts than UNIT_CYLINDER; silhouettes must not change. */
-export const UNIT_CYLINDER_10 = new THREE.CylinderGeometry(1, 1, 1, 10);
-export const UNIT_CYLINDER_8 = new THREE.CylinderGeometry(1, 1, 1, 8);
-export const SPOKE_CYLINDER = new THREE.CylinderGeometry(0.025, 0.025, 0.28, 6);
+export const UNIT_CYLINDER_10 = trackShared(new THREE.CylinderGeometry(1, 1, 1, 10));
+export const UNIT_CYLINDER_8 = trackShared(new THREE.CylinderGeometry(1, 1, 1, 8));
+export const SPOKE_CYLINDER = trackShared(new THREE.CylinderGeometry(0.025, 0.025, 0.28, 6));
 
 export const MAT = {
   whiteMetal: standard("#e8e7e2", 0.42, 0.2),
@@ -36,12 +44,11 @@ export const MAT = {
   exitFrame: standard("#2a2b2c", 0.55),
 } as const;
 
+/**
+ * Every renderer adds its own dispose listener to these long-lived objects, so
+ * without this each room exit or retry would keep a dead renderer reachable.
+ * The objects stay usable: three uploads them again on next render.
+ */
 export function disposeRegistry(): void {
-  UNIT_BOX.dispose();
-  UNIT_CYLINDER.dispose();
-  CASTER_SPHERE.dispose();
-  UNIT_CYLINDER_10.dispose();
-  UNIT_CYLINDER_8.dispose();
-  SPOKE_CYLINDER.dispose();
-  for (const mat of Object.values(MAT)) mat.dispose();
+  for (const resource of shared) resource.dispose();
 }

@@ -2,7 +2,7 @@ import { playWorldSound } from "../dialogue/audio.js";
 import { coffeeControl } from "../breakRoom.js";
 import { ContactShadows } from "@react-three/drei";
 import { useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { ClientWorkplaceState } from "@sim/schemas";
 import * as THREE from "three";
 import { Figure } from "../Figure.js";
@@ -206,6 +206,52 @@ function AlertWall({ animated = true }: { animated?: boolean }) {
     </group>
   );
 }
+
+/** Room footprint only: a larger plane hangs outside the glazing and veils the street. */
+const CONTACT_SCALE: [number, number] = [ROOM.halfX * 2, ROOM.halfZ * 2];
+/** Doors and drawers have come to rest by now. */
+const CONTACT_SETTLE_MS = 1500;
+
+/**
+ * drei bakes again whenever ContactShadows renders, and builds two new,
+ * never-disposed render targets when `scale` changes identity or it remounts.
+ * So its element is held stable, stays mounted once used, and is renewed only
+ * after `layout` (the movable furniture) settles.
+ */
+export const RoomContactShadows = memo(function RoomContactShadows({
+  visible,
+  layout,
+}: {
+  visible: boolean;
+  layout: string;
+}) {
+  const used = useRef(false);
+  if (visible) used.current = true;
+  const [baked, setBaked] = useState(layout);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setBaked(layout);
+    }, CONTACT_SETTLE_MS);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [layout]);
+  const shadows = useMemo(
+    () => (
+      <ContactShadows
+        opacity={0.28}
+        scale={CONTACT_SCALE}
+        blur={2.4}
+        far={4.5}
+        color="#3a2c20"
+        frames={1}
+      />
+    ),
+    // `baked` is a re-bake trigger, not an input.
+    [baked],
+  );
+  return used.current ? <group visible={visible}>{shadows}</group> : null;
+});
 
 export function SocRoom({
   onNearbyChange,
@@ -742,27 +788,15 @@ export function SocRoom({
           <boxGeometry args={[2.6, WALL_H + 0.1, 0.6]} />
           <meshStandardMaterial color="#2a2b2c" roughness={0.8} transparent={false} opacity={1} depthWrite />
         </mesh>
-        <mesh
-          position={[-1.04, 1.25, 0]}
-          castShadow
-          geometry={UNIT_BOX}
-          scale={[0.16, 2.5, 0.18]}
-          material={MAT.exitFrame}
-        />
-        <mesh
-          position={[1.04, 1.25, 0]}
-          castShadow
-          geometry={UNIT_BOX}
-          scale={[0.16, 2.5, 0.18]}
-          material={MAT.exitFrame}
-        />
-        <mesh
-          position={[0, 2.58, 0]}
-          castShadow
-          geometry={UNIT_BOX}
-          scale={[2.24, 0.16, 0.18]}
-          material={MAT.exitFrame}
-        />
+        <mesh position={[-1.04, 1.25, 0]} castShadow material={MAT.exitFrame}>
+          <boxGeometry args={[0.16, 2.5, 0.18]} />
+        </mesh>
+        <mesh position={[1.04, 1.25, 0]} castShadow material={MAT.exitFrame}>
+          <boxGeometry args={[0.16, 2.5, 0.18]} />
+        </mesh>
+        <mesh position={[0, 2.58, 0]} castShadow material={MAT.exitFrame}>
+          <boxGeometry args={[2.24, 0.16, 0.18]} />
+        </mesh>
         <mesh name="soc-exit-leaf" position={[0, 1.27, 0.02]} castShadow>
           <boxGeometry args={[1.86, 2.38, 0.14]} />
           <meshStandardMaterial color="#c9a97f" roughness={0.65} transparent={false} opacity={1} depthWrite />
@@ -792,17 +826,10 @@ export function SocRoom({
         </mesh>
       </group>
 
-      {quality.contactShadows ? (
-        <ContactShadows
-          opacity={0.28}
-          // Room footprint only: a larger plane hangs outside the glazing and veils the street.
-          scale={[floorW, floorD]}
-          blur={2.4}
-          far={4.5}
-          color="#3a2c20"
-          frames={1}
-        />
-      ) : null}
+      <RoomContactShadows
+        visible={quality.contactShadows}
+        layout={`${String(doorOpen)}|${String(openCabinet)}|${String(workplace.fridgeOpen)}`}
+      />
 
       {!seated
         ? hotspots.map((def) => (

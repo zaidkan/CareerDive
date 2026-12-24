@@ -2,6 +2,7 @@
  * Procedural canvas textures for the SOC — keep them small and shared.
  */
 import * as THREE from "three";
+import { trackShared } from "./props/sharedMaterials.js";
 
 /**
  * Textures that never vary per instance are shared. Without this, every
@@ -15,7 +16,7 @@ function memoizeTexture<A extends unknown[]>(
     const key = JSON.stringify(args);
     const hit = cache.get(key);
     if (hit) return hit;
-    const made = build(...args);
+    const made = trackShared(build(...args));
     cache.set(key, made);
     return made;
   };

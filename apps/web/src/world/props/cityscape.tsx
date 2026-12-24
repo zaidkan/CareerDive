@@ -21,6 +21,7 @@ import {
 import type { QualityTier } from "../effects/useAdaptiveQuality.js";
 import { useAmbientMotion } from "./ambient.js";
 import { installCityRenderGate } from "./cityVisibility.js";
+import { trackShared } from "./sharedMaterials.js";
 
 /** Morning sun low in the east, matching the room's directional light. */
 export const CITY_SUN_DIRECTION = new THREE.Vector3(11, 9, 2).normalize();
@@ -547,9 +548,9 @@ function StreetProps({
   );
 }
 
-const LAMP_GEOMETRY = baseBox();
+const LAMP_GEOMETRY = trackShared(baseBox());
 /** Crown only: trunks vanish at forty metres up. */
-const TREE_GEOMETRY = new THREE.IcosahedronGeometry(1, 1).translate(0, 3.6, 0);
+const TREE_GEOMETRY = trackShared(new THREE.IcosahedronGeometry(1, 1).translate(0, 3.6, 0));
 const TREE_PARTS: readonly PropPart[] = [{ position: [0, 0, 0], scale: [1, 0.9, 1] }];
 
 export const Cityscape = memo(function Cityscape({

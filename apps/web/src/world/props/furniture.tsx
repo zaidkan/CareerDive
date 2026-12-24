@@ -14,37 +14,40 @@ import {
   CASTER_SPHERE,
   MAT,
   SPOKE_CYLINDER,
+  trackShared,
   UNIT_BOX,
   UNIT_CYLINDER,
   UNIT_CYLINDER_10,
   UNIT_CYLINDER_8,
 } from "./sharedMaterials.js";
 
-const chairSeatMat = new THREE.MeshStandardMaterial({
+const chairSeatMat = trackShared(new THREE.MeshStandardMaterial({
   color: "#7f9179",
   roughness: 0.85,
   metalness: 0,
-});
-const chairBackMat = new THREE.MeshStandardMaterial({
+}));
+const chairBackMat = trackShared(new THREE.MeshStandardMaterial({
   color: "#8a9c84",
   roughness: 0.85,
   metalness: 0,
-});
-const screenCapMat = new THREE.MeshStandardMaterial({
+}));
+const screenCapMat = trackShared(new THREE.MeshStandardMaterial({
   color: "#dcdcd6",
   roughness: 0.4,
   metalness: 0.3,
-});
+}));
 
 let partitionFabric: THREE.MeshStandardMaterial | undefined;
 
 /** Built on first use because its weave needs a canvas. */
 function partitionFabricMaterial(): THREE.MeshStandardMaterial {
-  partitionFabric ??= new THREE.MeshStandardMaterial({
-    map: makeCubicleFabricTexture(),
-    color: "#93a493",
-    roughness: 0.95,
-  });
+  partitionFabric ??= trackShared(
+    new THREE.MeshStandardMaterial({
+      map: makeCubicleFabricTexture(),
+      color: "#93a493",
+      roughness: 0.95,
+    }),
+  );
   return partitionFabric;
 }
 
@@ -211,13 +214,25 @@ export function CubicleWalls({
   const t = 0.08;
   return (
     <group position={position} rotation={[0, rotationY, 0]}>
-      <mesh position={[0, height / 2, -depth / 2]} castShadow material={fabric} geometry={UNIT_BOX} scale={[width, height, t]} />
-      <mesh position={[-width / 2, height / 2, 0]} castShadow material={fabric} geometry={UNIT_BOX} scale={[t, height, depth]} />
-      <mesh position={[width / 2, height / 2, 0]} castShadow material={fabric} geometry={UNIT_BOX} scale={[t, height, depth]} />
+      <mesh position={[0, height / 2, -depth / 2]} castShadow material={fabric}>
+        <boxGeometry args={[width, height, t]} />
+      </mesh>
+      <mesh position={[-width / 2, height / 2, 0]} castShadow material={fabric}>
+        <boxGeometry args={[t, height, depth]} />
+      </mesh>
+      <mesh position={[width / 2, height / 2, 0]} castShadow material={fabric}>
+        <boxGeometry args={[t, height, depth]} />
+      </mesh>
       {/* Aluminium top cap */}
-      <mesh position={[0, height + 0.015, -depth / 2]} material={screenCapMat} geometry={UNIT_BOX} scale={[width + 0.02, 0.03, t + 0.02]} />
-      <mesh position={[-width / 2, height + 0.015, 0]} material={screenCapMat} geometry={UNIT_BOX} scale={[t + 0.02, 0.03, depth]} />
-      <mesh position={[width / 2, height + 0.015, 0]} material={screenCapMat} geometry={UNIT_BOX} scale={[t + 0.02, 0.03, depth]} />
+      <mesh position={[0, height + 0.015, -depth / 2]} material={screenCapMat}>
+        <boxGeometry args={[width + 0.02, 0.03, t + 0.02]} />
+      </mesh>
+      <mesh position={[-width / 2, height + 0.015, 0]} material={screenCapMat}>
+        <boxGeometry args={[t + 0.02, 0.03, depth]} />
+      </mesh>
+      <mesh position={[width / 2, height + 0.015, 0]} material={screenCapMat}>
+        <boxGeometry args={[t + 0.02, 0.03, depth]} />
+      </mesh>
     </group>
   );
 }
