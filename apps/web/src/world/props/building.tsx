@@ -25,6 +25,7 @@ export function InstancedBoxes({
   emissive = "#000000",
   emissiveIntensity = 0,
   castShadow = false,
+  receiveShadow = true,
 }: {
   boxes: InstancedBox[];
   color?: string;
@@ -33,6 +34,7 @@ export function InstancedBoxes({
   emissive?: string;
   emissiveIntensity?: number;
   castShadow?: boolean;
+  receiveShadow?: boolean;
 }) {
   const mesh = useRef<THREE.InstancedMesh>(null);
   useLayoutEffect(() => {
@@ -55,7 +57,7 @@ export function InstancedBoxes({
       ref={mesh}
       args={[UNIT_BOX, undefined, boxes.length]}
       castShadow={castShadow}
-      receiveShadow
+      receiveShadow={receiveShadow}
     >
       <meshStandardMaterial
         color={color}

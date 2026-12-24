@@ -44,6 +44,7 @@ import {
   TrashBin,
 } from "../props/furniture.js";
 import { CeilingFixture, LinearPendants, SpotTrack } from "../props/lighting.js";
+import { MAT, UNIT_BOX } from "../props/sharedMaterials.js";
 import {
   MeshLabel,
   StationPlate,
@@ -158,10 +159,14 @@ function AlertWall({ animated = true }: { animated?: boolean }) {
           [1.55, -0.15],
         ] as const
       ).map(([x, z], i) => (
-        <mesh key={i} position={[x, 0.39, z]} castShadow>
-          <boxGeometry args={[0.1, 0.78, 0.1]} />
-          <meshStandardMaterial color="#16110e" />
-        </mesh>
+        <mesh
+          key={i}
+          position={[x, 0.39, z]}
+          castShadow
+          geometry={UNIT_BOX}
+          scale={[0.1, 0.78, 0.1]}
+          material={MAT.alertLeg}
+        />
       ))}
       <mesh position={[0, 0.35, -0.22]} castShadow>
         <boxGeometry args={[3.4, 0.7, 0.05]} />
@@ -173,16 +178,14 @@ function AlertWall({ animated = true }: { animated?: boolean }) {
       </mesh>
       {([-1.15, 0, 1.15] as const).map((x, i) => (
         <group key={x} position={[x, 1.65, -0.42]}>
-          <mesh position={[0, -0.15, -0.08]}>
-            <boxGeometry args={[0.12, 0.35, 0.1]} />
-            <meshStandardMaterial color="#2a2a2a" metalness={0.45} />
-          </mesh>
-          <mesh castShadow>
-            <boxGeometry args={[1.0, 0.72, 0.07]} />
-            <meshStandardMaterial color="#0a0a0a" metalness={0.25} />
-          </mesh>
-          <mesh position={[0, 0, 0.04]}>
-            <boxGeometry args={[0.9, 0.62, 0.02]} />
+          <mesh
+            position={[0, -0.15, -0.08]}
+            geometry={UNIT_BOX}
+            scale={[0.12, 0.35, 0.1]}
+            material={MAT.alertStem}
+          />
+          <mesh castShadow geometry={UNIT_BOX} scale={[1.0, 0.72, 0.07]} material={MAT.alertBezel} />
+          <mesh position={[0, 0, 0.04]} geometry={UNIT_BOX} scale={[0.9, 0.62, 0.02]}>
             <meshStandardMaterial
               ref={(node) => {
                 screens.current[i] = node;
@@ -739,18 +742,27 @@ export function SocRoom({
           <boxGeometry args={[2.6, WALL_H + 0.1, 0.6]} />
           <meshStandardMaterial color="#2a2b2c" roughness={0.8} transparent={false} opacity={1} depthWrite />
         </mesh>
-        <mesh position={[-1.04, 1.25, 0]} castShadow>
-          <boxGeometry args={[0.16, 2.5, 0.18]} />
-          <meshStandardMaterial color="#2a2b2c" roughness={0.55} />
-        </mesh>
-        <mesh position={[1.04, 1.25, 0]} castShadow>
-          <boxGeometry args={[0.16, 2.5, 0.18]} />
-          <meshStandardMaterial color="#2a2b2c" roughness={0.55} />
-        </mesh>
-        <mesh position={[0, 2.58, 0]} castShadow>
-          <boxGeometry args={[2.24, 0.16, 0.18]} />
-          <meshStandardMaterial color="#2a2b2c" roughness={0.55} />
-        </mesh>
+        <mesh
+          position={[-1.04, 1.25, 0]}
+          castShadow
+          geometry={UNIT_BOX}
+          scale={[0.16, 2.5, 0.18]}
+          material={MAT.exitFrame}
+        />
+        <mesh
+          position={[1.04, 1.25, 0]}
+          castShadow
+          geometry={UNIT_BOX}
+          scale={[0.16, 2.5, 0.18]}
+          material={MAT.exitFrame}
+        />
+        <mesh
+          position={[0, 2.58, 0]}
+          castShadow
+          geometry={UNIT_BOX}
+          scale={[2.24, 0.16, 0.18]}
+          material={MAT.exitFrame}
+        />
         <mesh name="soc-exit-leaf" position={[0, 1.27, 0.02]} castShadow>
           <boxGeometry args={[1.86, 2.38, 0.14]} />
           <meshStandardMaterial color="#c9a97f" roughness={0.65} transparent={false} opacity={1} depthWrite />
