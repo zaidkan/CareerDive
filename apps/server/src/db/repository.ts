@@ -28,16 +28,73 @@ import type { Reflection } from "@sim/schemas";
 type SqlClient = ReturnType<typeof postgres>;
 
 type SessionRow = {
+  id: string;
   revision: number;
   owner_id: string;
   current_state: unknown;
 };
 
+type ChildTable = "actionLog" | "evidence" | "reflections";
+
+/** Child rows known to be stored at one revision, serialized to detect edits. */
+type PersistedRows = {
+  sessionId: string;
+  revision: number;
+  rows: Record<ChildTable, string[]>;
+};
+
+function bySession<Row extends { session_id: string }>(rows: Row[]) {
+  const groups = new Map<string, Row[]>();
+  for (const row of rows) {
+    const group = groups.get(row.session_id);
+    if (group) group.push(row);
+    else groups.set(row.session_id, [row]);
+  }
+  return groups;
+}
+
 export class PostgresRepository implements SimulationRepository {
   readonly #sql: SqlClient;
+  readonly #persisted = new WeakMap<StoredSession, PersistedRows>();
 
   constructor(sql: SqlClient) {
     this.#sql = sql;
+  }
+
+  #remember(session: StoredSession): StoredSession {
+    this.#persisted.set(session, {
+      sessionId: session.state.sessionId,
+      revision: session.revision ?? 0,
+      rows: {
+        actionLog: session.actionLog.map((row) => JSON.stringify(row)),
+        evidence: session.evidence.map((row) => JSON.stringify(row)),
+        reflections: session.reflections.map((row) => JSON.stringify(row)),
+      },
+    });
+    return session;
+  }
+
+  /**
+   * Number of leading rows already stored unchanged, or undefined when the table
+   * must be replaced. Every child write bumps the session revision, so the rows
+   * read at a revision are still the stored rows while that revision matches.
+   */
+  #storedPrefix(
+    session: StoredSession,
+    table: ChildTable,
+  ): number | undefined {
+    const persisted = this.#persisted.get(session);
+    if (
+      persisted?.sessionId !== session.state.sessionId ||
+      persisted.revision !== (session.revision ?? 0)
+    )
+      return undefined;
+    const stored = persisted.rows[table];
+    const current = session[table];
+    return stored.length <= current.length &&
+      stored.every((row, index) => row === JSON.stringify(current[index]))
+      ? stored.length
+      : undefined;
   }
 
   async #consumeBudget(
@@ -66,19 +123,23 @@ export class PostgresRepository implements SimulationRepository {
     state: StoredSession["state"],
     createRequestId?: string,
   ): Promise<StoredSession> {
-    await this.#sql.begin(async (tx) => {
+    const requestId = createRequestId ?? state.sessionId;
+    const result = await this.#sql.begin(async (tx) => {
       // Same owner/request retries serialize across replicas and remain free.
       await tx`SELECT pg_advisory_xact_lock(hashtextextended(${ownerId}, 7413))`;
-      const existing = await tx`SELECT id FROM simulation_sessions
-        WHERE owner_id = ${ownerId}::uuid AND create_request_id = ${createRequestId ?? state.sessionId}::uuid`;
-      if (existing.length) return;
+      const existing = await tx<
+        { id: string }[]
+      >`SELECT id FROM simulation_sessions
+        WHERE owner_id = ${ownerId}::uuid AND create_request_id = ${requestId}::uuid`;
+      if (existing[0]) return { existingId: existing[0].id };
       await this.#consumeBudget(
         tx,
         ownerId,
         "session",
         SESSION_CREATIONS_PER_HOUR,
       );
-      await tx`
+      // Return the stored state: jsonb reorders keys, which orders the client view.
+      const inserted = await tx<SessionRow[]>`
       INSERT INTO simulation_sessions (
         id, owner_id, career_id, session_kind, pacing_mode, seed, current_state, create_request_id
       ) VALUES (
@@ -89,17 +150,22 @@ export class PostgresRepository implements SimulationRepository {
         ${state.pacingMode},
         ${state.seed},
         ${tx.json(state)},
-        ${createRequestId ?? state.sessionId}::uuid
+        ${requestId}::uuid
       )
-      ON CONFLICT (owner_id, create_request_id) DO NOTHING
+      RETURNING id, owner_id, current_state, revision
     `;
+      return { created: inserted[0] };
     });
-    const rows = await this.#sql<{ id: string }[]>`
-      SELECT id FROM simulation_sessions WHERE owner_id = ${ownerId}::uuid
-        AND create_request_id = ${createRequestId ?? state.sessionId}::uuid
-    `;
-    if (!rows[0]) throw new SessionNotFoundError();
-    return this.getSession(ownerId, rows[0].id);
+    if (result.existingId) return this.getSession(ownerId, result.existingId);
+    if (!result.created) throw new SessionNotFoundError();
+    return this.#remember({
+      revision: result.created.revision,
+      ownerId: result.created.owner_id,
+      state: WorldStateSchema.parse(result.created.current_state),
+      actionLog: [],
+      evidence: [],
+      reflections: [],
+    });
   }
 
   async submitReflection(
@@ -147,173 +213,199 @@ export class PostgresRepository implements SimulationRepository {
   }
 
   async getSession(ownerId: string, sessionId: string): Promise<StoredSession> {
+    const [session] = await this.#loadSessions(ownerId, sessionId);
+    if (!session) throw new SessionNotFoundError();
+    return session;
+  }
+
+  /** One session, or every session the owner has, from a single snapshot. */
+  async #loadSessions(
+    ownerId: string,
+    sessionId?: string,
+  ): Promise<StoredSession[]> {
     return this.#sql.begin(
       "isolation level repeatable read read only",
-      async (transaction) => {
-        const rows = await transaction<SessionRow[]>`
-      SELECT owner_id, current_state, revision
-      FROM simulation_sessions
-      WHERE id = ${sessionId}::uuid AND owner_id = ${ownerId}::uuid
-      LIMIT 1
-    `;
-        const row = rows[0];
-        if (!row) {
-          throw new SessionNotFoundError();
-        }
+      async (tx) => {
+        const rows = await tx<SessionRow[]>`
+          SELECT id, owner_id, current_state, revision
+          FROM simulation_sessions
+          WHERE owner_id = ${ownerId}::uuid
+            ${sessionId === undefined ? tx`` : tx`AND id = ${sessionId}::uuid`}
+          ORDER BY created_at
+        `;
+        if (rows.length === 0) return [];
+        const ids = rows.map(({ id }) => id);
+        // created_at orders appended rows; ctid keeps insertion order for rows
+        // written together, which share one transaction timestamp.
         const [actionRows, evidenceRows, reflectionRows] = await Promise.all([
-          transaction<{ sequence: number; action: unknown }[]>`
-        SELECT sequence, action FROM action_log
-        WHERE session_id = ${sessionId}::uuid AND owner_id = ${ownerId}::uuid
-        ORDER BY sequence
-      `,
-          transaction<{ payload: unknown }[]>`
-        SELECT jsonb_strip_nulls(jsonb_build_object(
-          'id', id,
-          'sessionId', session_id,
-          'actionId', provenance->>'actionId',
-          'eventId', provenance->>'eventId',
-          'rhythm', provenance->>'rhythm',
-          'pacingMode', provenance->>'pacingMode',
-          'category', category,
-          'dimension', dimension,
-          'observation', observation,
-          'occurredAt', provenance->>'occurredAt',
-          'annotation', user_annotation
-        )) AS payload
-        FROM evidence_signals
-        WHERE session_id = ${sessionId}::uuid AND owner_id = ${ownerId}::uuid
-      `,
-          transaction<{ payload: unknown }[]>`
-        SELECT jsonb_strip_nulls(jsonb_build_object(
-          'id', id,
-          'sessionId', session_id,
-          'eventId', event_id,
-          'enjoyment', enjoyment,
-          'confidence', confidence,
-          'note', note,
-          'createdAt', to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
-        )) AS payload
-        FROM reflections
-        WHERE session_id = ${sessionId}::uuid AND owner_id = ${ownerId}::uuid
-      `,
+          tx<{ session_id: string; sequence: number; action: unknown }[]>`
+            SELECT session_id, sequence, action FROM action_log
+            WHERE session_id = ANY(${ids}::uuid[]) AND owner_id = ${ownerId}::uuid
+            ORDER BY session_id, sequence
+          `,
+          tx<{ session_id: string; payload: unknown }[]>`
+            SELECT session_id, jsonb_strip_nulls(jsonb_build_object(
+              'id', id,
+              'sessionId', session_id,
+              'actionId', provenance->>'actionId',
+              'eventId', provenance->>'eventId',
+              'rhythm', provenance->>'rhythm',
+              'pacingMode', provenance->>'pacingMode',
+              'category', category,
+              'dimension', dimension,
+              'observation', observation,
+              'occurredAt', provenance->>'occurredAt',
+              'annotation', user_annotation
+            )) AS payload
+            FROM evidence_signals
+            WHERE session_id = ANY(${ids}::uuid[]) AND owner_id = ${ownerId}::uuid
+            ORDER BY created_at, ctid
+          `,
+          tx<{ session_id: string; payload: unknown }[]>`
+            SELECT session_id, jsonb_strip_nulls(jsonb_build_object(
+              'id', id,
+              'sessionId', session_id,
+              'eventId', event_id,
+              'enjoyment', enjoyment,
+              'confidence', confidence,
+              'note', note,
+              'createdAt', to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+            )) AS payload
+            FROM reflections
+            WHERE session_id = ANY(${ids}::uuid[]) AND owner_id = ${ownerId}::uuid
+            ORDER BY created_at, ctid
+          `,
         ]);
-        return {
-          revision: row.revision,
-          ownerId: row.owner_id,
-          state: WorldStateSchema.parse(row.current_state),
-          actionLog: actionRows.map((entry) =>
-            ActionLogEntrySchema.parse({
-              sequence: entry.sequence,
-              interaction: entry.action,
-            }),
-          ),
-          evidence: evidenceRows.map(({ payload }) =>
-            EvidenceSignalSchema.parse(payload),
-          ),
-          reflections: reflectionRows.map(({ payload }) =>
-            ReflectionSchema.parse(payload),
-          ),
-        };
+        const actions = bySession(actionRows);
+        const evidence = bySession(evidenceRows);
+        const reflections = bySession(reflectionRows);
+        return rows.map((row) =>
+          this.#remember({
+            revision: row.revision,
+            ownerId: row.owner_id,
+            state: WorldStateSchema.parse(row.current_state),
+            actionLog: (actions.get(row.id) ?? []).map((entry) =>
+              ActionLogEntrySchema.parse({
+                sequence: entry.sequence,
+                interaction: entry.action,
+              }),
+            ),
+            evidence: (evidence.get(row.id) ?? []).map(({ payload }) =>
+              EvidenceSignalSchema.parse(payload),
+            ),
+            reflections: (reflections.get(row.id) ?? []).map(({ payload }) =>
+              ReflectionSchema.parse(payload),
+            ),
+          }),
+        );
       },
     );
   }
 
   async saveSession(session: StoredSession): Promise<void> {
-    await this.#sql.begin(async (transaction) => {
-      const updated = await transaction`
+    const { sessionId } = session.state;
+    const { ownerId } = session;
+    await this.#sql.begin(async (tx) => {
+      const updated = await tx`
         UPDATE simulation_sessions
-        SET revision = revision + 1, current_state = ${transaction.json(session.state)},
+        SET revision = revision + 1, current_state = ${tx.json(session.state)},
             completed_at = CASE WHEN ${session.state.completedActionIds.includes("complete_shift")}
               THEN COALESCE(completed_at, now()) ELSE completed_at END
-        WHERE id = ${session.state.sessionId}::uuid
-          AND owner_id = ${session.ownerId}::uuid
+        WHERE id = ${sessionId}::uuid
+          AND owner_id = ${ownerId}::uuid
           AND revision = ${session.revision ?? 0}
         RETURNING id
       `;
       if (updated.length === 0) throw new SessionConflictError();
-      await transaction`
-        DELETE FROM action_log
-        WHERE session_id = ${session.state.sessionId}::uuid
-          AND owner_id = ${session.ownerId}::uuid
-      `;
-      for (const entry of session.actionLog) {
-        await transaction`
+
+      // Append new rows only; edited, removed or unknown rows replace the table.
+      // Rows travel as one JSON parameter, so no bind-parameter limit applies.
+      const actionsStored = this.#storedPrefix(session, "actionLog");
+      if (actionsStored === undefined)
+        await tx`DELETE FROM action_log
+          WHERE session_id = ${sessionId}::uuid AND owner_id = ${ownerId}::uuid`;
+      const actions = session.actionLog.slice(actionsStored ?? 0);
+      if (actions.length)
+        await tx`
           INSERT INTO action_log (
             session_id, owner_id, sequence, action, accepted_delta
-          ) VALUES (
-            ${session.state.sessionId}::uuid,
-            ${session.ownerId}::uuid,
-            ${entry.sequence},
-            ${transaction.json(entry.interaction)},
-            '{}'::jsonb
           )
+          SELECT ${sessionId}::uuid, ${ownerId}::uuid, sequence, interaction, '{}'::jsonb
+          FROM jsonb_to_recordset(${tx.json(actions)}::jsonb)
+            AS entry(sequence integer, interaction jsonb)
         `;
-      }
-      await transaction`
-        DELETE FROM evidence_signals
-        WHERE session_id = ${session.state.sessionId}::uuid
-          AND owner_id = ${session.ownerId}::uuid
-      `;
-      for (const signal of session.evidence) {
-        await transaction`
+
+      const evidenceStored = this.#storedPrefix(session, "evidence");
+      if (evidenceStored === undefined)
+        await tx`DELETE FROM evidence_signals
+          WHERE session_id = ${sessionId}::uuid AND owner_id = ${ownerId}::uuid`;
+      const evidence = session.evidence.slice(evidenceStored ?? 0);
+      if (evidence.length)
+        await tx`
           INSERT INTO evidence_signals (
             id, session_id, owner_id, category, dimension,
             observation, provenance, user_annotation
-          ) VALUES (
-            ${signal.id}::uuid,
-            ${session.state.sessionId}::uuid,
-            ${session.ownerId}::uuid,
-            ${signal.category},
-            ${signal.dimension},
-            ${signal.observation},
-            ${transaction.json({
-              actionId: signal.actionId,
-              eventId: signal.eventId,
-              rhythm: signal.rhythm,
-              pacingMode: signal.pacingMode,
-              occurredAt: signal.occurredAt,
-            })},
-            ${signal.annotation ?? null}
+          )
+          SELECT id, ${sessionId}::uuid, ${ownerId}::uuid, category, dimension,
+            observation, provenance, annotation
+          FROM jsonb_to_recordset(${tx.json(
+            evidence.map((signal) => ({
+              id: signal.id,
+              category: signal.category,
+              dimension: signal.dimension,
+              observation: signal.observation,
+              provenance: {
+                actionId: signal.actionId,
+                eventId: signal.eventId,
+                rhythm: signal.rhythm,
+                pacingMode: signal.pacingMode,
+                occurredAt: signal.occurredAt,
+              },
+              annotation: signal.annotation,
+            })),
+          )}::jsonb) AS signal(
+            id uuid, category text, dimension text,
+            observation text, provenance jsonb, annotation text
           )
         `;
-      }
-      await transaction`
-        DELETE FROM reflections
-        WHERE session_id = ${session.state.sessionId}::uuid
-          AND owner_id = ${session.ownerId}::uuid
-      `;
-      for (const reflection of session.reflections) {
-        await transaction`
+
+      const reflectionsStored = this.#storedPrefix(session, "reflections");
+      if (reflectionsStored === undefined)
+        await tx`DELETE FROM reflections
+          WHERE session_id = ${sessionId}::uuid AND owner_id = ${ownerId}::uuid`;
+      const reflections = session.reflections.slice(reflectionsStored ?? 0);
+      if (reflections.length)
+        await tx`
           INSERT INTO reflections (
             id, session_id, owner_id, event_id, enjoyment,
             confidence, note, created_at
-          ) VALUES (
-            ${reflection.id}::uuid,
-            ${session.state.sessionId}::uuid,
-            ${session.ownerId}::uuid,
-            ${reflection.eventId},
-            ${reflection.enjoyment},
-            ${reflection.confidence},
-            ${reflection.note ?? null},
-            ${reflection.createdAt}::timestamptz
+          )
+          SELECT id, ${sessionId}::uuid, ${ownerId}::uuid, "eventId", enjoyment,
+            confidence, note, "createdAt"
+          FROM jsonb_to_recordset(${tx.json(reflections)}::jsonb) AS reflection(
+            id uuid, "eventId" text, enjoyment text,
+            confidence text, note text, "createdAt" timestamptz
           )
         `;
-      }
     });
     session.revision = (session.revision ?? 0) + 1;
+    this.#remember(session);
   }
 
   async saveCompletedDecisions(decisions: CompletedDecision[]): Promise<void> {
     if (decisions.length === 0) return;
-    await this.#sql.begin(async (transaction) => {
-      for (const decision of decisions) {
-        await transaction`
-          INSERT INTO decision_reviews (session_id, career_id, career_version, decision_id, choice_id, option_set_key)
-          VALUES (${decision.sessionId}::uuid, ${decision.careerId}, ${decision.careerVersion}, ${decision.decisionId}, ${decision.choiceId}, ${decision.optionSetKey ?? ""})
-          ON CONFLICT (session_id, decision_id) DO NOTHING
-        `;
-      }
-    });
+    const rows = decisions.map((decision) => ({
+      session_id: decision.sessionId,
+      career_id: decision.careerId,
+      career_version: decision.careerVersion,
+      decision_id: decision.decisionId,
+      choice_id: decision.choiceId,
+      option_set_key: decision.optionSetKey ?? "",
+    }));
+    await this.#sql`
+      INSERT INTO decision_reviews ${this.#sql(rows)}
+      ON CONFLICT (session_id, decision_id) DO NOTHING
+    `;
   }
 
   async getRecordedDecisionIds(
@@ -380,12 +472,7 @@ export class PostgresRepository implements SimulationRepository {
   }
 
   async listSessions(ownerId: string): Promise<StoredSession[]> {
-    const rows = await this.#sql<{ id: string }[]>`
-      SELECT id FROM simulation_sessions
-      WHERE owner_id = ${ownerId}::uuid
-      ORDER BY created_at
-    `;
-    return Promise.all(rows.map(({ id }) => this.getSession(ownerId, id)));
+    return this.#loadSessions(ownerId);
   }
 
   async createGrant(
@@ -415,8 +502,7 @@ export class PostgresRepository implements SimulationRepository {
         owner_id AS "ownerId",
         recipient_id AS "recipientId",
         categories,
-        expires_at AS "expiresAt",
-        revoked_at AS "revokedAt"
+        to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "expiresAt"
       FROM sharing_grants
       WHERE owner_id = ${ownerId}::uuid
         AND revoked_at IS NULL
