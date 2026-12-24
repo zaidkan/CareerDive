@@ -90,11 +90,6 @@ export function resolveHomeMediaSource(
   return config.source ?? config.fallback;
 }
 
-/** Dormant slots have no media at all and must render nothing by default. */
-export function hasHomeMedia(slotId: HomeMediaSlotId): boolean {
-  return resolveHomeMediaSource(homeMedia[slotId]) !== undefined;
-}
-
 function ratioSize(ratio: string): { width: number; height: number } {
   const [w = 1366, h = 900] = ratio
     .split("/")

@@ -19,11 +19,6 @@ type AmbientEntry = {
 
 const entries = new Set<AmbientEntry>();
 
-/** Test/diagnostic helper — how many cosmetic callbacks are registered. */
-export function ambientSubscriberCount(): number {
-  return entries.size;
-}
-
 /**
  * Register a cosmetic updater. Returns an unsubscribe function.
  * `hz` defaults low on purpose: LEDs and screen breath do not need 60 Hz.
