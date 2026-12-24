@@ -50,7 +50,7 @@ function resolveInitialRoute(pathname: string): SiteRoute {
 
 export function SiteApp({ initialRoute }: { initialRoute?: SitePath }) {
   const previousPath = useRef<string | null>(null);
-  const [route, setRoute] = useState<SiteRoute>(
+  const [route, setRoute] = useState<SiteRoute>(() =>
     resolveInitialRoute(
       initialRoute
         ? initialRoute

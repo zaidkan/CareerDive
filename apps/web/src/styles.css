@@ -2685,16 +2685,6 @@ section[aria-labelledby="structured-title"],
 }
 .name-tag .name-tag-cue { color: var(--phosphor); font-size: 0.52rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
 
-.spatial-shell {
-  margin-top: 1.1rem;
-}
-.spatial-shell-engaged {
-  margin-top: 1rem;
-  width: min(96dvw, 112rem);
-  margin-left: calc((100% - min(96dvw, 112rem)) / 2);
-  scroll-margin-top: 5.5rem;
-}
-
 /* reduced-motion: immediate/static */
 @media (prefers-reduced-motion: reduce) {
   .floor-route,

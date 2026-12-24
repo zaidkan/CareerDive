@@ -44,10 +44,11 @@ async function scan(dir) {
     if (entry.isDirectory()) {
       violations.push(...await scan(absolute));
     } else if (entry.isFile() && sourceFile.test(entry.name) && !testFile.test(entry.name)) {
+      const relative = path.relative(root, absolute).split(path.sep).join("/");
       const lines = (await readFile(absolute, "utf8")).split(/\r?\n/);
       for (const [index, line] of lines.entries()) {
         for (const [label, expression] of patterns) {
-          if (expression.test(line)) violations.push(`${path.relative(root, absolute)}:${index + 1}: ${label}`);
+          if (expression.test(line)) violations.push(`${relative}:${index + 1}: ${label}`);
         }
       }
     }

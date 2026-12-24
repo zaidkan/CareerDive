@@ -1,7 +1,3 @@
-import {
-  careerRequestState,
-  setCareerRequested,
-} from "../../careerRequests.js";
 import { useEffect, useState } from "react";
 
 export type SetCareerRequest = (desired: {
@@ -27,7 +23,8 @@ export function CareerRequestToggle({
   useEffect(() => {
     if (setCareerRequest) return;
     let active = true;
-    void careerRequestState()
+    void import("../../careerRequests.js")
+      .then(({ careerRequestState }) => careerRequestState())
       .then((ids) => {
         if (active) {
           setRequested(ids.includes(careerId));
@@ -50,7 +47,9 @@ export function CareerRequestToggle({
 
     setPending(true);
     try {
-      await (setCareerRequest ?? setCareerRequested)({
+      const save = setCareerRequest ??
+        (await import("../../careerRequests.js")).setCareerRequested;
+      await save({
         careerId,
         requested: desired,
       });

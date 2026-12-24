@@ -4,7 +4,6 @@ import {
   Suspense,
   useEffect,
   useState,
-  useRef,
   useCallback,
   type ReactNode,
 } from "react";
@@ -36,9 +35,9 @@ export function ExperienceShell(props: WorkstationProps) {
     "workplace" | "retry" | "compatibility" | "workstation"
   >("workplace");
   const [attempt, setAttempt] = useState(0);
-  const recoveryPresentation = useRef(
-    readTabValue(`spatial:${props.view.sessionId}`, INITIAL_SPATIAL),
-  );
+  const [recoveryPresentation] = useState(() => ({
+    current: readTabValue(`spatial:${props.view.sessionId}`, INITIAL_SPATIAL),
+  }));
   const [failure, setFailure] = useState("none");
   const [compatibility, setCompatibility] =
     useState<ReturnType<typeof compatibilityDetails>>();
