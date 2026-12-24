@@ -470,7 +470,7 @@ export function createAppRouter(
               // Cohort service is optional; personal review still renders.
             }
           }
-          return DebriefSchema.parse({ ...personal, decisionReview: review });
+          return { ...personal, decisionReview: review };
         }),
     }),
     profile: t.router({

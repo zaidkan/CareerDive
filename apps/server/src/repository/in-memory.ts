@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { EvidenceSignal, Reflection, WorldState } from "@sim/schemas";
 import {
   GrantNotFoundError,
+  SessionConflictError,
   SessionNotFoundError,
   WriteBudgetError,
 } from "../domain/errors.js";
@@ -84,6 +85,9 @@ export class InMemoryRepository implements SimulationRepository {
   }
 
   async saveSession(session: StoredSession): Promise<void> {
+    // A deleted or foreign session must conflict, never be recreated.
+    const stored = this.#sessions.get(session.state.sessionId);
+    if (stored?.ownerId !== session.ownerId) throw new SessionConflictError();
     this.#sessions.set(session.state.sessionId, session);
   }
 
@@ -198,7 +202,10 @@ export class InMemoryRepository implements SimulationRepository {
 
   async listGrants(ownerId: string): Promise<SharingGrant[]> {
     return [...this.#grants.values()].filter(
-      (grant) => grant.ownerId === ownerId && grant.revokedAt === undefined,
+      (grant) =>
+        grant.ownerId === ownerId &&
+        grant.revokedAt === undefined &&
+        Date.parse(grant.expiresAt) > Date.now(),
     );
   }
 

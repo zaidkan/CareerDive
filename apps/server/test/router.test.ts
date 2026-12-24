@@ -411,7 +411,7 @@ describe("authenticated simulation API", () => {
     const grant = await caller.sharing.grant({
       recipientId: "mentor-1",
       categories: ["reflections"],
-      expiresAt: "2026-07-22T00:00:00.000Z",
+      expiresAt: "2099-07-22T00:00:00.000Z",
     });
 
     expect((await caller.sharing.list()).map(({ id }) => id)).toContain(
