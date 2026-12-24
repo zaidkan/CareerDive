@@ -2,6 +2,9 @@ import { readFile, writeFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { SupabasePublicKeySchema } from "@sim/schemas/public-key";
 import react from "@vitejs/plugin-react";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import Markdown, { defaultUrlTransform } from "react-markdown";
 import { defineConfig } from "vitest/config";
 
 /** Local CareerDive web port. Must stay in sync with server dev CORS. */
@@ -36,6 +39,24 @@ if (new URL(siteOrigin).origin !== siteOrigin)
 export default defineConfig({
   plugins: [
     react(),
+    {
+      name: "legal-markdown",
+      async load(id) {
+        if (!/\/site\/legal\/(privacy|terms)\.md\?legal-html$/.test(id)) return;
+        const filename = id.slice(0, -"?legal-html".length);
+        this.addWatchFile(filename);
+        const markdown = await readFile(filename, "utf8");
+        const html = renderToStaticMarkup(createElement(Markdown, {
+          children: markdown,
+          urlTransform(url) {
+            if (url === "TERMS.md") return "/terms";
+            if (url === "PRIVACY-POLICY.md") return "/privacy";
+            return defaultUrlTransform(url);
+          },
+        }));
+        return `export default ${JSON.stringify(html)};`;
+      },
+    },
     {
       name: "public-site-origin",
       apply: "build",
