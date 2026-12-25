@@ -19,11 +19,16 @@ export function CareerRequestToggle({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
   const [loaded, setLoaded] = useState(Boolean(setCareerRequest));
+  const [chunkFailed, setChunkFailed] = useState(false);
   const [reload, setReload] = useState(0);
   useEffect(() => {
     if (setCareerRequest) return;
     let active = true;
     void import("../../careerRequests.js")
+      .catch((cause: unknown) => {
+        if (active) setChunkFailed(true);
+        throw cause;
+      })
       .then(({ careerRequestState }) => careerRequestState())
       .then((ids) => {
         if (active) {
@@ -39,6 +44,24 @@ export function CareerRequestToggle({
       active = false;
     };
   }, [careerId, setCareerRequest, reload]);
+
+  async function retry() {
+    if (!chunkFailed) {
+      setReload((value) => value + 1);
+      return;
+    }
+    // Browsers cache a failed import() per URL, so only a new document can
+    // refetch the chunk. Stay on the alert while the site is unreachable.
+    try {
+      const page = await fetch(window.location.href, {
+        method: "HEAD",
+        cache: "no-store",
+      });
+      if (page.ok) window.location.reload();
+    } catch {
+      // Still offline: the alert is already showing.
+    }
+  }
 
   async function update() {
     const desired = !requested;
@@ -87,7 +110,7 @@ export function CareerRequestToggle({
               type="button"
               className="button-secondary"
               onClick={() => {
-                setReload((value) => value + 1);
+                void retry();
               }}
             >
               Retry connection
