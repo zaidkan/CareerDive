@@ -130,6 +130,47 @@ export function SiteApp({ initialRoute }: { initialRoute?: SitePath }) {
         // Best effort: an analytics chunk failure must not block navigation.
       });
   }, [route]);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof document === "undefined") return;
+    const nav = navigator as Navigator & { connection?: { saveData?: boolean } };
+    if (nav.connection?.saveData) return;
+    // Warm the API, arrival film, and 3D room chunk once the initial page is idle
+    // so entering the shift feels instant without slowing down first paint.
+    const warm = () => {
+      const apiOrigin =
+        (import.meta.env.VITE_SERVER_URL as string | undefined)?.replace(/\/$/, "") ??
+        (import.meta.env.PROD ? "" : "http://localhost:3001");
+      if (apiOrigin) {
+        void fetch(`${apiOrigin}/health`, { mode: "cors", cache: "no-store" }).catch(() => {});
+      }
+      if (!document.querySelector('link[rel="preload"][href="/arrival-film.mp4"]')) {
+        const link = document.createElement("link");
+        link.rel = "preload";
+        link.as = "video";
+        link.type = "video/mp4";
+        link.href = "/arrival-film.mp4";
+        document.head.appendChild(link);
+      }
+      void import("../world/RoomCanvas.js").catch(() => {});
+    };
+    const idle = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof idle.requestIdleCallback === "function") {
+      const id = idle.requestIdleCallback(warm, { timeout: 2000 });
+      return () => {
+        if (typeof idle.cancelIdleCallback === "function") {
+          idle.cancelIdleCallback(id);
+        }
+      };
+    }
+    const timer = window.setTimeout(warm, 800);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, []);
   useRouteMeta(route);
   const selectedCareer =
     route.kind === "career" ? getCareerBySlug(route.slug) : undefined;
