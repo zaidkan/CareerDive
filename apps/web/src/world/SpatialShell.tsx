@@ -140,6 +140,24 @@ function SpatialShellStage({
     stageRef.current?.focus({ preventScroll: true });
   }, [arrivalKey]);
 
+  useEffect(() => {
+    if (spatial.phase !== "floor_map") return;
+    // Warm the 3D room chunk and arrival film while the visitor views the floor map
+    // so clicking Security Operations starts immediately instead of stalling on the poster.
+    void import("./RoomCanvas.js");
+    if (!arrivalPending.current || typeof document === "undefined") return;
+    if (document.querySelector('link[rel="preload"][href="/arrival-film.mp4"]')) return;
+    const link = document.createElement("link");
+    link.rel = "preload";
+    link.as = "video";
+    link.type = "video/mp4";
+    link.href = "/arrival-film.mp4";
+    document.head.appendChild(link);
+    return () => {
+      link.remove();
+    };
+  }, [spatial.phase]);
+
   const onWalkBlocked = useCallback(() => { setWalkBlocked(true); }, []);
   const onRecover = useCallback(() => { setWalkBlocked(false); }, []);
 
